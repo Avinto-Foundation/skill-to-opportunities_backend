@@ -29,6 +29,8 @@ INSTALLED_APPS = [
     "accounts",
     "skills",
     "profiles",
+    "employers",
+    "openings",
 ]
 
 MIDDLEWARE = [
