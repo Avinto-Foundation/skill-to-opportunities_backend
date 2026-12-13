@@ -3,13 +3,19 @@ from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions
+from rest_framework.exceptions import NotFound
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.models import Role
-from accounts.permissions import IsEmployer
+from accounts.permissions import IsCandidate, IsEmployer
 from employers.models import EmployerProfile
 from employers.views import own_employer_profile
+from matching.scoring import SkillRef, compute_match
+from profiles.models import Project
+from profiles.views import own_profile
 
-from .models import Opening
+from .models import Opening, OpeningSkill
 from .serializers import OpeningSerializer, PublicOpeningSerializer
 
 
@@ -114,3 +120,28 @@ class MyOpeningDetailView(MyOpeningsMixin, generics.RetrieveUpdateDestroyAPIView
     @extend_schema(summary="Delete one of my openings")
     def delete(self, request, *args, **kwargs):
         return super().delete(request, *args, **kwargs)
+
+
+@extend_schema(
+    tags=["openings"],
+    summary="My match score for a published opening (candidates only)",
+    description="Compares the candidate's skills and project evidence with the opening's required and preferred skills. "
+    "The score is only a guide and never rejects anyone.",
+    responses={200: dict},
+)
+class OpeningMatchView(APIView):
+    permission_classes = [IsCandidate]
+
+    def get(self, request, pk):
+        opening = public_queryset().filter(pk=pk).first()
+        if opening is None:
+            raise NotFound("Opening not found.")
+        profile = own_profile(request.user)
+        listed_ids = set(profile.skills.values_list("id", flat=True))
+        proven_ids = set(Project.objects.filter(profile=profile).values_list("skills__id", flat=True)) - {None}
+        rows = opening.opening_skills.select_related("skill")
+        required = [SkillRef(r.skill_id, r.skill.name) for r in rows if r.kind == OpeningSkill.Kind.REQUIRED]
+        preferred = [SkillRef(r.skill_id, r.skill.name) for r in rows if r.kind == OpeningSkill.Kind.PREFERRED]
+        result = compute_match(required, preferred, proven_ids, listed_ids)
+        result["opening_id"] = opening.id
+        return Response(result)
