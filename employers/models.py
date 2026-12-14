@@ -13,6 +13,8 @@ class EmployerProfile(models.Model):
     company_name = models.CharField(max_length=150, blank=True)
     website = models.URLField(max_length=300, blank=True)
     description = models.TextField(blank=True)
+    contact_phone = models.CharField(max_length=30, blank=True)
+    rejection_reason = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
 

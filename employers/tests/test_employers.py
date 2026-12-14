@@ -89,9 +89,10 @@ class TestAdminVerification:
         assert client.patch(reverse("employer-detail", args=[profile.id]), {"status": "verified"}, format="json").status_code == 200
         profile.refresh_from_db()
         assert profile.is_verified
-        client.patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected"}, format="json")
+        res = client.patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected", "rejection_reason": "Website does not exist"}, format="json")
+        assert res.status_code == 200
         profile.refresh_from_db()
-        assert profile.status == "rejected"
+        assert profile.status == "rejected" and profile.rejection_reason == "Website does not exist"
 
     def test_admin_cannot_change_company_name_here(self, admin, employer):
         profile = EmployerProfile.objects.get(user=employer)
@@ -112,3 +113,36 @@ class TestAdminVerification:
         for client, code in [(client_for(employer), 403), (client_for(candidate), 403), (anon, 401)]:
             assert client.get(reverse("employer-list")).status_code == code
             assert client.patch(reverse("employer-detail", args=[profile.id]), {"status": "verified"}, format="json").status_code == code
+
+
+class TestRejectionReason:
+    def test_rejecting_needs_a_reason(self, admin, employer):
+        profile = EmployerProfile.objects.get(user=employer)
+        client = client_for(admin)
+        assert client.patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected"}, format="json").status_code == 400
+        assert client.patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected", "rejection_reason": "   "}, format="json").status_code == 400
+        profile.refresh_from_db()
+        assert profile.status == "pending"
+
+    def test_employer_can_read_the_reason_but_not_write_it(self, admin, employer):
+        profile = EmployerProfile.objects.get(user=employer)
+        client_for(admin).patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected", "rejection_reason": "Could not confirm the company"}, format="json")
+        mine = client_for(employer)
+        assert mine.get(reverse("employer-me")).data["rejection_reason"] == "Could not confirm the company"
+        mine.patch(reverse("employer-me"), {"rejection_reason": "x"}, format="json")
+        profile.refresh_from_db()
+        assert profile.rejection_reason == "Could not confirm the company"
+
+    def test_verifying_later_clears_the_reason(self, admin, employer):
+        profile = EmployerProfile.objects.get(user=employer)
+        client = client_for(admin)
+        client.patch(reverse("employer-detail", args=[profile.id]), {"status": "rejected", "rejection_reason": "No website"}, format="json")
+        client.patch(reverse("employer-detail", args=[profile.id]), {"status": "verified"}, format="json")
+        profile.refresh_from_db()
+        assert profile.is_verified and profile.rejection_reason == ""
+
+    def test_admin_sees_the_details_needed_to_check_the_company(self, admin, employer):
+        client_for(employer).patch(reverse("employer-me"), {"website": "https://sample.example", "contact_phone": "9800000000"}, format="json")
+        profile = EmployerProfile.objects.get(user=employer)
+        data = client_for(admin).get(reverse("employer-detail", args=[profile.id])).data
+        assert data["email"] == "hr@example.com" and data["website"] == "https://sample.example" and data["contact_phone"] == "9800000000"
