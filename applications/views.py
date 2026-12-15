@@ -188,9 +188,20 @@ class ReceivedApplicationDetailView(ReceivedMixin, generics.RetrieveAPIView):
         application = self.get_object()
         data = EmployerStatusSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+
         if application.status == Application.Status.WITHDRAWN:
-            raise ValidationError({"detail": "The candidate withdrew this application, so it cannot be changed."})
+            raise ValidationError({
+                "detail": "The candidate withdrew this application, so it cannot be changed."
+            })
+
         application.status = data.validated_data["status"]
+        application.rejection_reason = data.validated_data["rejection_reason"]
         application.status_changed_at = timezone.now()
-        application.save(update_fields=["status", "status_changed_at"])
+
+        application.save(update_fields=[
+            "status",
+            "rejection_reason",
+            "status_changed_at",
+        ])
+
         return Response(EmployerApplicationDetailSerializer(application).data)

@@ -1,3 +1,4 @@
+
 """Serializers for applications."""
 from rest_framework import serializers
 
@@ -5,21 +6,50 @@ from .models import Application
 
 
 class ApplyInputSerializer(serializers.Serializer):
-    opening = serializers.IntegerField(help_text="Id of the opening to apply to")
-    project_ids = serializers.ListField(child=serializers.IntegerField(), required=False, default=list, help_text="Ids of the projects to submit")
+    opening = serializers.IntegerField(
+        help_text="Id of the opening to apply to"
+    )
+    project_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        default=list,
+        help_text="Ids of the projects to submit",
+    )
 
 
 class ApplicationSummarySerializer(serializers.ModelSerializer):
     opening_id = serializers.IntegerField(read_only=True)
-    opening_title = serializers.CharField(source="opening.title", read_only=True)
-    company_name = serializers.CharField(source="opening.employer.company_name", read_only=True)
-    opening_is_open = serializers.BooleanField(source="opening.is_open", read_only=True)
+    opening_title = serializers.CharField(
+        source="opening.title",
+        read_only=True,
+    )
+    company_name = serializers.CharField(
+        source="opening.employer.company_name",
+        read_only=True,
+    )
+    opening_is_open = serializers.BooleanField(
+        source="opening.is_open",
+        read_only=True,
+    )
     score = serializers.SerializerMethodField()
     label = serializers.SerializerMethodField()
+    rejection_reason = serializers.CharField(read_only=True)
 
     class Meta:
         model = Application
-        fields = ["id", "opening_id", "opening_title", "company_name", "opening_is_open", "status", "submitted_at", "status_changed_at", "score", "label"]
+        fields = [
+            "id",
+            "opening_id",
+            "opening_title",
+            "company_name",
+            "opening_is_open",
+            "status",
+            "rejection_reason",
+            "submitted_at",
+            "status_changed_at",
+            "score",
+            "label",
+        ]
 
     def get_score(self, obj) -> int | None:
         return obj.snapshot["match"]["score"]
@@ -51,6 +81,30 @@ class EmployerApplicationDetailSerializer(EmployerApplicationSummarySerializer):
 
 
 class EmployerStatusSerializer(serializers.Serializer):
-    """The employer can move an application between these three statuses."""
+    """The employer can update an application's status and rejection reason."""
 
-    status = serializers.ChoiceField(choices=[Application.Status.UNDER_REVIEW, Application.Status.SHORTLISTED, Application.Status.REJECTED])
+    status = serializers.ChoiceField(
+        choices=[
+            Application.Status.UNDER_REVIEW,
+            Application.Status.SHORTLISTED,
+            Application.Status.REJECTED,
+        ]
+    )
+    rejection_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+    def validate(self, attrs):
+        if attrs["status"] == Application.Status.REJECTED:
+            if not attrs.get("rejection_reason", "").strip():
+                raise serializers.ValidationError({
+                    "rejection_reason": (
+                        "A reason is required when rejecting an application."
+                    )
+                })
+        else:
+            attrs["rejection_reason"] = ""
+
+        return attrs
