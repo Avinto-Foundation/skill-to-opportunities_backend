@@ -197,3 +197,37 @@ class TestProjects:
         pid = client.post(reverse("project-list"), self.payload(skill_ids=[react.id]), format="json").data["id"]
         react.delete()
         assert Project.objects.filter(pk=pid).exists()
+
+
+class TestPortfolioSearch:
+    def make_public(self, user, skills=(), project_skills=(), headline=""):
+        profile = CandidateProfile.objects.get(user=user)
+        profile.is_public = True
+        profile.headline = headline
+        profile.save()
+        profile.skills.set(skills)
+        if project_skills:
+            project = profile.projects.create(title="P", url="https://github.com/x/y")
+            project.skills.set(project_skills)
+
+    def test_filter_by_skill_listed_or_proven_by_a_project(self, anon, neha, other, react, django_skill):
+        self.make_public(neha, skills=[react])
+        self.make_public(other, project_skills=[react])
+        names = sorted(p["full_name"] for p in anon.get(reverse("profile-list"), {"skill": react.id}).data)
+        assert names == ["Neha Jha", "Other Person"]
+        assert anon.get(reverse("profile-list"), {"skill": django_skill.id}).data == []
+
+    def test_private_profiles_are_never_found(self, anon, neha, react):
+        profile = CandidateProfile.objects.get(user=neha)
+        profile.skills.set([react])
+        assert anon.get(reverse("profile-list"), {"skill": react.id}).data == []
+
+    def test_search_by_text_and_skill_name(self, anon, neha, other, react):
+        self.make_public(neha, skills=[react], headline="Backend student")
+        self.make_public(other, headline="Designer")
+        assert [p["full_name"] for p in anon.get(reverse("profile-list"), {"search": "backend"}).data] == ["Neha Jha"]
+        assert [p["full_name"] for p in anon.get(reverse("profile-list"), {"search": "react"}).data] == ["Neha Jha"]
+
+    def test_no_duplicates_when_several_things_match(self, anon, neha, react):
+        self.make_public(neha, skills=[react], project_skills=[react])
+        assert len(anon.get(reverse("profile-list"), {"skill": react.id}).data) == 1

@@ -13,8 +13,8 @@ class MyEmployerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EmployerProfile
-        fields = ["id", "company_name", "website", "description", "status", "is_verified"]
-        read_only_fields = ["id", "status", "is_verified"]
+        fields = ["id", "company_name", "website", "contact_phone", "description", "status", "rejection_reason", "is_verified"]
+        read_only_fields = ["id", "status", "rejection_reason", "is_verified"]
 
     def validate_website(self, value):
         if value and urlparse(value).scheme not in ("http", "https"):
@@ -23,11 +23,25 @@ class MyEmployerSerializer(serializers.ModelSerializer):
 
 
 class AdminEmployerSerializer(serializers.ModelSerializer):
-    """The admin's view. Only the status can be changed."""
+    """The admin's view. The admin checks the company details, then changes the status.
+
+    Rejecting needs a reason, which the employer can read.
+    """
 
     email = serializers.EmailField(source="user.email", read_only=True)
 
     class Meta:
         model = EmployerProfile
-        fields = ["id", "email", "company_name", "website", "description", "status", "created_at"]
-        read_only_fields = ["id", "email", "company_name", "website", "description", "created_at"]
+        fields = ["id", "email", "company_name", "website", "contact_phone", "description", "status", "rejection_reason", "created_at"]
+        read_only_fields = ["id", "email", "company_name", "website", "contact_phone", "description", "created_at"]
+
+    def validate(self, attrs):
+        status = attrs.get("status", self.instance.status if self.instance else None)
+        reason = attrs.get("rejection_reason", self.instance.rejection_reason if self.instance else "").strip()
+        if status == EmployerProfile.Status.REJECTED and not reason:
+            raise serializers.ValidationError({"rejection_reason": "Give a reason when rejecting an employer."})
+        if status != EmployerProfile.Status.REJECTED:
+            attrs["rejection_reason"] = ""
+        else:
+            attrs["rejection_reason"] = reason
+        return attrs
