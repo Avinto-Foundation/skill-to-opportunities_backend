@@ -1,6 +1,6 @@
 """Profile and project endpoints."""
 from django.db.models import Q
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions
 
 from accounts.models import Role
@@ -33,12 +33,31 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
         return super().patch(request, *args, **kwargs)
 
 
-@extend_schema(tags=["profiles"], summary="List public candidate profiles")
+@extend_schema(
+    tags=["profiles"],
+    summary="Search public candidate portfolios. Private profiles are never listed.",
+    parameters=[
+        OpenApiParameter("skill", int, description="Only candidates who list this skill or prove it with a project"),
+        OpenApiParameter("search", str, description="Text in the name, headline, bio or a skill name"),
+    ],
+)
 class PublicProfileListView(generics.ListAPIView):
     serializer_class = PublicProfileSerializer
     permission_classes = [permissions.AllowAny]
     pagination_class = None
-    queryset = CandidateProfile.objects.filter(is_public=True).select_related("user").prefetch_related("skills", "projects__skills")
+
+    def get_queryset(self):
+        profiles = CandidateProfile.objects.filter(is_public=True).select_related("user").prefetch_related("skills", "projects__skills")
+        params = self.request.query_params
+        skill = params.get("skill", "")
+        if skill.isdigit():
+            profiles = profiles.filter(Q(skills__id=int(skill)) | Q(projects__skills__id=int(skill)))
+        search = params.get("search", "").strip()
+        if search:
+            profiles = profiles.filter(
+                Q(user__full_name__icontains=search) | Q(headline__icontains=search) | Q(bio__icontains=search) | Q(skills__name__icontains=search)
+            )
+        return profiles.distinct()
 
 
 @extend_schema(tags=["profiles"], summary="Get one profile. Private profiles are only visible to their owner.")
