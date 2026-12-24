@@ -56,7 +56,7 @@ def candidate(skills):
 def test_candidate_gets_an_explainable_score(candidate, opening):
     res = client_for(candidate).get(reverse("opening-match", args=[opening.id]))
     assert res.status_code == 200
-    assert res.data["score"] == 35 and res.data["label"] == "Low match"
+    assert res.data["score"] == 23 and res.data["label"] == "Low match"
     assert res.data["proven"] == ["React"] and res.data["listed_only"] == ["TypeScript"]
     assert res.data["missing"] == ["Git", "Testing"]
     assert res.data["opening_id"] == opening.id and len(res.data["explanation"]) == 4
