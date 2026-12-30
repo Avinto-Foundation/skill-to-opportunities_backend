@@ -1,4 +1,4 @@
-"""Employer company profile. An admin must verify it before openings can be published."""
+"""Employer company profile. An admin must verify it before candidate access/openings."""
 from django.conf import settings
 from django.db import models
 
@@ -14,6 +14,10 @@ class EmployerProfile(models.Model):
     website = models.URLField(max_length=300, blank=True)
     description = models.TextField(blank=True)
     contact_phone = models.CharField(max_length=30, blank=True)
+    hiring_contact_name = models.CharField(max_length=150, blank=True)
+    hiring_contact_title = models.CharField(max_length=120, blank=True)
+    hiring_contact_description = models.TextField(blank=True)
+    hiring_contact_email = models.EmailField(blank=True)
     rejection_reason = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)

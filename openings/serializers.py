@@ -18,6 +18,7 @@ class OpeningSerializer(serializers.ModelSerializer):
     """The employer's own view of an opening, and the base for the public view."""
 
     company_name = serializers.CharField(source="employer.company_name", read_only=True)
+    company_profile_id = serializers.IntegerField(source="employer.id", read_only=True)
     is_open = serializers.BooleanField(read_only=True)
     required_skills = serializers.SerializerMethodField()
     preferred_skills = serializers.SerializerMethodField()
@@ -27,7 +28,7 @@ class OpeningSerializer(serializers.ModelSerializer):
     class Meta:
         model = Opening
         fields = [
-            "id", "company_name", "title", "description", "opening_type", "deadline", "is_open", "is_published",
+            "id", "company_name", "company_profile_id", "title", "description", "opening_type", "deadline", "is_open", "is_published",
             "required_skills", "preferred_skills", "required_skill_ids", "preferred_skill_ids", "created_at",
         ]
         read_only_fields = ["id", "created_at"]
@@ -110,6 +111,6 @@ class PublicOpeningSerializer(OpeningSerializer):
 
     class Meta(OpeningSerializer.Meta):
         fields = [
-            "id", "company_name", "title", "description", "opening_type", "deadline", "is_open",
+            "id", "company_name", "company_profile_id", "title", "description", "opening_type", "deadline", "is_open",
             "required_skills", "preferred_skills", "created_at",
         ]

@@ -146,3 +146,50 @@ class TestRejectionReason:
         profile = EmployerProfile.objects.get(user=employer)
         data = client_for(admin).get(reverse("employer-detail", args=[profile.id])).data
         assert data["email"] == "hr@example.com" and data["website"] == "https://sample.example" and data["contact_phone"] == "9800000000"
+
+
+class TestHiringContact:
+    def test_employer_can_update_hiring_contact_details(self, employer):
+        payload = {
+            "hiring_contact_name": "Aarav Sharma",
+            "hiring_contact_title": "HR Manager",
+            "hiring_contact_description": "I manage recruitment and coordinate interviews.",
+            "hiring_contact_email": "careers@sample.example",
+            "contact_phone": "+977-9800000000",
+        }
+        response = client_for(employer).patch(reverse("employer-me"), payload, format="json")
+        assert response.status_code == 200
+        for key, value in payload.items():
+            assert response.data[key] == value
+
+    def test_admin_can_review_hiring_contact_details(self, employer, admin):
+        client_for(employer).patch(
+            reverse("employer-me"),
+            {
+                "hiring_contact_name": "Aarav Sharma",
+                "hiring_contact_title": "Talent Lead",
+                "hiring_contact_email": "jobs@sample.example",
+            },
+            format="json",
+        )
+        profile = EmployerProfile.objects.get(user=employer)
+        data = client_for(admin).get(reverse("employer-detail", args=[profile.id])).data
+        assert data["hiring_contact_name"] == "Aarav Sharma"
+        assert data["hiring_contact_title"] == "Talent Lead"
+        assert data["hiring_contact_email"] == "jobs@sample.example"
+
+    def test_candidate_can_view_verified_employer_profile(self, employer, candidate):
+        profile = EmployerProfile.objects.get(user=employer)
+        profile.status = EmployerProfile.Status.VERIFIED
+        profile.company_name = "Sample Tech"
+        profile.hiring_contact_name = "Aarav Sharma"
+        profile.hiring_contact_title = "HR Manager"
+        profile.save()
+        response = client_for(candidate).get(reverse("verified-employer-public", args=[profile.id]))
+        assert response.status_code == 200
+        assert response.data["company_name"] == "Sample Tech"
+        assert response.data["hiring_contact_name"] == "Aarav Sharma"
+
+    def test_candidate_cannot_view_unverified_employer_profile(self, employer, candidate):
+        profile = EmployerProfile.objects.get(user=employer)
+        assert client_for(candidate).get(reverse("verified-employer-public", args=[profile.id])).status_code == 404

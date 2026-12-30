@@ -39,7 +39,28 @@ Django 5.1, Django REST Framework, SimpleJWT (token login), PostgreSQL, drf-spec
 
 To run tests without PostgreSQL: set `USE_SQLITE=1` (Windows PowerShell: `$env:USE_SQLITE=1`).
 
-## API (so far)
+## Candidate and employer profile additions
+- Candidate profiles include an introduction, education, skills, projects, a profile picture and a PDF CV.
+- Candidate profiles and uploaded files are private. A candidate can access their own information; only verified employers can browse all candidate profiles and view/download their pictures and CVs.
+- The legacy `is_public` database field is retained for compatibility but does not make a candidate profile public.
+- Profile pictures accept JPG, PNG or WEBP up to 5 MB. CV uploads accept PDF files up to 10 MB.
+- Uploaded files are stored under `private_media/` and streamed through authenticated API endpoints. Do not configure a web server to expose `private_media/` directly.
+- Employer profiles include the company details and hiring contact's name, title, role description, email and phone. Candidates can view verified company profiles.
+
+## Additional API endpoints
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET / PATCH | /api/profiles/me/ | Get or edit my candidate introduction, education and skills |
+| POST / DELETE | /api/profiles/me/photo/ | Upload, replace or remove my profile picture |
+| POST / DELETE | /api/profiles/me/cv/ | Upload, replace or remove my PDF CV |
+| GET | /api/profiles/ | Browse all candidates (verified employers only; supports `search` and `skill`) |
+| GET | /api/profiles/<id>/ | View a candidate profile (owner or verified employer) |
+| GET | /api/profiles/<id>/photo/ | View a protected candidate profile picture |
+| GET | /api/profiles/<id>/cv/ | Download a protected candidate CV |
+| GET / PATCH | /api/employers/me/ | Get or edit my company and hiring contact profile |
+| GET | /api/employers/verified/<id>/ | View a verified company profile (candidates only) |
+
+## API (authentication)
 | Method | Endpoint | Purpose |
 |---|---|---|
 | POST | /api/auth/register/ | Register as candidate or employer |
