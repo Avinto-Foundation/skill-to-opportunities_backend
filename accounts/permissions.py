@@ -1,8 +1,7 @@
-"""Role-based permission classes.
-
-Use them on views, for example ``permission_classes = [IsEmployer]``.
-"""
+"""Role-based permissions used by API endpoints."""
 from rest_framework.permissions import BasePermission
+
+from employers.models import EmployerProfile
 
 from .models import Role
 
@@ -21,6 +20,21 @@ class IsCandidate(_HasRole):
 
 class IsEmployer(_HasRole):
     role = Role.EMPLOYER
+
+
+class IsVerifiedEmployer(BasePermission):
+    """Only an employer whose company has been verified may access candidate data."""
+
+    message = "Your employer account must be verified to access candidate profiles."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated or user.role != Role.EMPLOYER:
+            return False
+        return EmployerProfile.objects.filter(
+            user=user,
+            status=EmployerProfile.Status.VERIFIED,
+        ).exists()
 
 
 class IsAdminRole(_HasRole):

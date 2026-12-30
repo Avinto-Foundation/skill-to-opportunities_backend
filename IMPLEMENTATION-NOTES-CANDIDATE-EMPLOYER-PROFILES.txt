@@ -1,0 +1,37 @@
+Skill-to-Opportunities — Candidate and Employer Profile Update
+
+This archive contains the updated Django backend source code and migrations.
+
+Implemented:
+- Employer hiring contact name, job title, role description, email and phone.
+- Candidate education fields: qualification, institution, field of study and graduation year.
+- Candidate profile picture upload and protected delivery.
+- Candidate PDF CV upload, download and removal.
+- Verified-employer-only candidate directory and candidate profile access.
+- Verified-employer-only access to candidate profile pictures and CV files.
+- Candidate-only view of verified company profiles.
+- Employer application responses now include candidate_profile_id for profile navigation.
+- Candidate education is included in the frozen application snapshot.
+- Private uploaded files are stored under private_media/ and are not exposed through a public media URL route.
+
+Important:
+- The old CandidateProfile.is_public database field remains for compatibility, but it no longer makes profiles public.
+- Profile pictures: JPG, PNG or WEBP, maximum 5 MB.
+- CV files: PDF only, maximum 10 MB.
+- Do not configure the web server to serve private_media/ directly.
+- This archive deliberately excludes .env, .git, virtual environments, caches and uploaded private files. Keep your existing local .env file.
+
+Apply:
+1. Create a feature branch in your existing backend Git repository.
+2. Extract the contents of this archive into your existing backend folder, allowing the included source files to be replaced. Do not replace your .env file.
+3. Activate your existing virtual environment.
+4. Run: pip install -r requirements.txt
+5. Run: python manage.py migrate
+6. Run: python manage.py check
+7. Run: pytest
+
+The Python source passed a syntax/AST check in the preparation environment. The Django test suite and manage.py check were not executed here because Django/DRF are not installed in the preparation runtime. Run the commands above in your project environment before committing.
+
+New/changed migrations:
+- profiles/0002_candidateprofile_education_files.py
+- employers/0003_employerprofile_hiring_contact.py

@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from django.core.files.base import ContentFile
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -57,6 +58,77 @@ def other_employer():
     return make_employer("other@example.com")
 
 
+@pytest.fixture
+def candidate(skills):
+    user = User.objects.create_user(
+        "neha@example.com",
+        PASSWORD,
+        full_name="Neha Jha",
+    )
+
+    profile = user.candidate_profile
+    profile.headline = "Backend student"
+    profile.current_qualification = "Bachelor's Degree"
+    profile.institution = "Test University"
+    profile.field_of_study = "Computer Science"
+
+    profile.profile_picture.save(
+        "profile.png",
+        ContentFile(b"test image"),
+        save=False,
+    )
+    profile.cv.save(
+        "cv.pdf",
+        ContentFile(b"%PDF-1.4 test document"),
+        save=False,
+    )
+    profile.save()
+
+    profile.skills.set([skills["TypeScript"]])
+
+    project = profile.projects.create(
+        title="Portfolio",
+        description="My site",
+        url="https://github.com/neha/portfolio",
+    )
+    project.skills.set([skills["React"]])
+
+    return user
+
+
+@pytest.fixture
+def other_candidate():
+    user = User.objects.create_user(
+        "other@candidate.com",
+        PASSWORD,
+        full_name="Other Candidate",
+    )
+
+    profile = user.candidate_profile
+    profile.current_qualification = "Bachelor's Degree"
+    profile.institution = "Other University"
+    profile.field_of_study = "Information Technology"
+
+    profile.profile_picture.save(
+        "other-profile.png",
+        ContentFile(b"test image"),
+        save=False,
+    )
+    profile.cv.save(
+        "other-cv.pdf",
+        ContentFile(b"%PDF-1.4 test document"),
+        save=False,
+    )
+    profile.save()
+
+    profile.projects.create(
+        title="Other Portfolio",
+        url="https://github.com/other/portfolio",
+    )
+
+    return user
+
+
 def make_opening(employer, skills, title="Junior React", days=5, published=True):
     opening = Opening.objects.create(
         employer=employer.employer_profile,
@@ -84,38 +156,6 @@ def make_opening(employer, skills, title="Junior React", days=5, published=True)
 @pytest.fixture
 def opening(employer, skills):
     return make_opening(employer, skills)
-
-
-@pytest.fixture
-def candidate(skills):
-    user = User.objects.create_user(
-        "neha@example.com",
-        PASSWORD,
-        full_name="Neha Jha",
-    )
-
-    profile = user.candidate_profile
-    profile.headline = "Backend student"
-    profile.save()
-    profile.skills.set([skills["TypeScript"]])
-
-    project = profile.projects.create(
-        title="Portfolio",
-        description="My site",
-        url="https://github.com/neha/portfolio",
-    )
-    project.skills.set([skills["React"]])
-
-    return user
-
-
-@pytest.fixture
-def other_candidate():
-    return User.objects.create_user(
-        "other@candidate.com",
-        PASSWORD,
-        full_name="Other Candidate",
-    )
 
 
 def apply(user, opening, project_ids=None):
@@ -148,15 +188,30 @@ class TestApply:
 
         assert snap["profile"]["full_name"] == "Neha Jha"
         assert snap["profile"]["email"] == "neha@example.com"
+        assert snap["profile"]["current_qualification"] == "Bachelor's Degree"
         assert [p["title"] for p in snap["projects"]] == ["Portfolio"]
         assert snap["projects"][0]["skills"] == ["React"]
         assert snap["match"]["proven"] == ["React"]
 
-    def test_can_apply_without_projects(self, candidate, opening):
+    def test_can_apply_without_selecting_projects(self, candidate, opening):
         res = apply(candidate, opening)
 
         assert res.status_code == 201
         assert res.data["snapshot"]["projects"] == []
+
+    def test_incomplete_candidate_cannot_apply(self, opening):
+        user = User.objects.create_user(
+            "incomplete@example.com",
+            PASSWORD,
+            full_name="Incomplete Candidate",
+        )
+
+        res = apply(user, opening)
+
+        assert res.status_code == 400
+        assert "missing_requirements" in res.data
+        assert len(res.data["missing_requirements"]) > 0
+        assert not Application.objects.exists()
 
     def test_only_own_projects_can_be_submitted(
         self, candidate, other_candidate, opening
@@ -483,6 +538,7 @@ class TestEmployerReview:
         assert [a["candidate_name"] for a in res.data] == ["Neha Jha"]
         assert res.data[0]["score"] == 23
         assert res.data[0]["label"] == "Low match"
+        assert res.data[0]["candidate_profile_id"] == candidate.candidate_profile.id
         assert "snapshot" not in res.data[0]
 
     def test_filter_by_opening_and_status(

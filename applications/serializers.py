@@ -67,9 +67,10 @@ class ApplicationDetailSerializer(ApplicationSummarySerializer):
 
 class EmployerApplicationSummarySerializer(ApplicationSummarySerializer):
     candidate_name = serializers.SerializerMethodField()
+    candidate_profile_id = serializers.IntegerField(source="candidate.id", read_only=True)
 
     class Meta(ApplicationSummarySerializer.Meta):
-        fields = ApplicationSummarySerializer.Meta.fields + ["candidate_name"]
+        fields = ApplicationSummarySerializer.Meta.fields + ["candidate_name", "candidate_profile_id"]
 
     def get_candidate_name(self, obj) -> str:
         return obj.snapshot["profile"]["full_name"]

@@ -10,5 +10,5 @@ class ProjectInline(admin.TabularInline):
 
 @admin.register(CandidateProfile)
 class CandidateProfileAdmin(admin.ModelAdmin):
-    list_display = ("user", "headline", "is_public")
+    list_display = ("user", "headline", "current_qualification", "institution")
     inlines = [ProjectInline]

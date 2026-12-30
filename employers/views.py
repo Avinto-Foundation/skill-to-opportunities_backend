@@ -2,10 +2,10 @@
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics
 
-from accounts.permissions import IsAdminRole, IsEmployer
+from accounts.permissions import IsAdminRole, IsCandidate, IsEmployer
 
 from .models import EmployerProfile
-from .serializers import AdminEmployerSerializer, MyEmployerSerializer
+from .serializers import AdminEmployerSerializer, MyEmployerSerializer, VerifiedEmployerPublicSerializer
 
 
 def own_employer_profile(user):
@@ -66,3 +66,10 @@ class EmployerStatusView(generics.RetrieveUpdateAPIView):
     @extend_schema(summary="Verify or reject an employer by changing its status (admin only)")
     def patch(self, request, *args, **kwargs):
         return super().patch(request, *args, **kwargs)
+
+
+@extend_schema(tags=["employers"], summary="View a verified company profile (candidates only)")
+class VerifiedEmployerPublicDetailView(generics.RetrieveAPIView):
+    serializer_class = VerifiedEmployerPublicSerializer
+    permission_classes = [IsCandidate]
+    queryset = EmployerProfile.objects.filter(status=EmployerProfile.Status.VERIFIED)

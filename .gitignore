@@ -218,3 +218,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Private candidate profile pictures and CV uploads
+private_media/

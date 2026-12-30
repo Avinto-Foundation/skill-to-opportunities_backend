@@ -1,4 +1,7 @@
 """Tests for the profile and project endpoints, including privacy rules."""
+import io
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 import pytest
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -68,10 +71,20 @@ class TestMyProfile:
         assert res.status_code == 200
         assert res.data["is_public"] is False and res.data["skills"] == [] and res.data["projects"] == []
 
-    def test_update_headline_visibility_and_skills(self, neha, react):
-        res = client_for(neha).patch(reverse("profile-me"), {"headline": "Backend student", "bio": "Hi", "is_public": True, "skill_ids": [react.id]}, format="json")
+    def test_update_headline_education_and_skills(self, neha, react):
+        payload = {
+            "headline": "Backend student",
+            "bio": "Hi",
+            "current_qualification": "Bachelor's degree",
+            "institution": "Example University",
+            "field_of_study": "Computer Science",
+            "graduation_year": 2027,
+            "skill_ids": [react.id],
+        }
+        res = client_for(neha).patch(reverse("profile-me"), payload, format="json")
         assert res.status_code == 200
-        assert res.data["headline"] == "Backend student" and res.data["is_public"] is True
+        assert res.data["headline"] == "Backend student"
+        assert res.data["institution"] == "Example University"
         assert [s["name"] for s in res.data["skills"]] == ["React"]
 
     def test_unknown_skill_id_rejected(self, neha):
@@ -97,26 +110,33 @@ class TestMyProfile:
         assert client_for(neha).put(reverse("profile-me"), {}, format="json").status_code == 405
 
 
-class TestPublicProfiles:
-    def test_list_shows_only_public_profiles(self, anon, neha, other):
-        client_for(neha).patch(reverse("profile-me"), {"is_public": True}, format="json")
-        res = anon.get(reverse("profile-list"))
-        assert res.status_code == 200
-        assert [p["full_name"] for p in res.data] == ["Neha Jha"]
-
-    def test_public_detail_visible_to_anyone_without_private_fields(self, anon, neha):
-        client_for(neha).patch(reverse("profile-me"), {"is_public": True, "headline": "Dev"}, format="json")
+class TestCandidatePrivacy:
+    def test_directory_is_available_only_to_verified_employers(self, anon, neha, other, employer):
         profile = CandidateProfile.objects.get(user=neha)
-        res = anon.get(reverse("profile-detail", args=[profile.id]))
+        profile.is_public = True
+        profile.save()
+        assert anon.get(reverse("profile-list")).status_code == 401
+        assert client_for(employer).get(reverse("profile-list")).status_code == 403
+
+        employer.employer_profile.status = "verified"
+        employer.employer_profile.save()
+        res = client_for(employer).get(reverse("profile-list"))
         assert res.status_code == 200
-        assert res.data["headline"] == "Dev"
-        assert "email" not in res.data and "is_public" not in res.data
+        assert {row["full_name"] for row in res.data} == {"Neha Jha", "Other Person"}
 
-    def test_private_profile_hidden_from_visitor(self, anon, neha):
+    def test_verified_employer_can_view_any_candidate_profile(self, neha, other, employer):
         profile = CandidateProfile.objects.get(user=neha)
-        assert anon.get(reverse("profile-detail", args=[profile.id])).status_code == 404
+        profile.is_public = False
+        profile.headline = "Backend student"
+        profile.save()
+        employer.employer_profile.status = "verified"
+        employer.employer_profile.save()
+        res = client_for(employer).get(reverse("profile-detail", args=[profile.id]))
+        assert res.status_code == 200
+        assert res.data["headline"] == "Backend student"
+        assert "email" not in res.data
 
-    def test_private_profile_hidden_from_other_candidate_and_employer(self, neha, other, employer):
+    def test_other_candidates_and_unverified_employers_cannot_view_profiles(self, neha, other, employer):
         profile = CandidateProfile.objects.get(user=neha)
         assert client_for(other).get(reverse("profile-detail", args=[profile.id])).status_code == 404
         assert client_for(employer).get(reverse("profile-detail", args=[profile.id])).status_code == 404
@@ -125,14 +145,12 @@ class TestPublicProfiles:
         profile = CandidateProfile.objects.get(user=neha)
         assert client_for(neha).get(reverse("profile-detail", args=[profile.id])).status_code == 200
 
-    def test_public_profile_shows_projects_and_skills(self, anon, neha, react):
-        client = client_for(neha)
-        client.patch(reverse("profile-me"), {"is_public": True}, format="json")
-        client.post(reverse("project-list"), {"title": "Portfolio", "url": "https://github.com/neha/portfolio", "skill_ids": [react.id]}, format="json")
+    def test_public_setting_never_exposes_profiles_to_visitors(self, anon, neha):
         profile = CandidateProfile.objects.get(user=neha)
-        res = anon.get(reverse("profile-detail", args=[profile.id]))
-        assert res.data["projects"][0]["title"] == "Portfolio"
-        assert res.data["projects"][0]["skills"][0]["name"] == "React"
+        profile.is_public = True
+        profile.save()
+        assert anon.get(reverse("profile-list")).status_code == 401
+        assert anon.get(reverse("profile-detail", args=[profile.id])).status_code == 401
 
 
 class TestProjects:
@@ -200,9 +218,8 @@ class TestProjects:
 
 
 class TestPortfolioSearch:
-    def make_public(self, user, skills=(), project_skills=(), headline=""):
+    def make_candidate(self, user, skills=(), project_skills=(), headline=""):
         profile = CandidateProfile.objects.get(user=user)
-        profile.is_public = True
         profile.headline = headline
         profile.save()
         profile.skills.set(skills)
@@ -210,24 +227,151 @@ class TestPortfolioSearch:
             project = profile.projects.create(title="P", url="https://github.com/x/y")
             project.skills.set(project_skills)
 
-    def test_filter_by_skill_listed_or_proven_by_a_project(self, anon, neha, other, react, django_skill):
-        self.make_public(neha, skills=[react])
-        self.make_public(other, project_skills=[react])
-        names = sorted(p["full_name"] for p in anon.get(reverse("profile-list"), {"skill": react.id}).data)
+    def verified_employer(self, employer):
+        employer.employer_profile.status = "verified"
+        employer.employer_profile.save()
+        return client_for(employer)
+
+    def test_filter_by_skill_listed_or_proven_by_a_project(self, employer, neha, other, react, django_skill):
+        self.make_candidate(neha, skills=[react])
+        self.make_candidate(other, project_skills=[react])
+        client = self.verified_employer(employer)
+        names = sorted(p["full_name"] for p in client.get(reverse("profile-list"), {"skill": react.id}).data)
         assert names == ["Neha Jha", "Other Person"]
-        assert anon.get(reverse("profile-list"), {"skill": django_skill.id}).data == []
+        assert client.get(reverse("profile-list"), {"skill": django_skill.id}).data == []
 
-    def test_private_profiles_are_never_found(self, anon, neha, react):
+    def test_search_by_text_and_skill_name(self, employer, neha, other, react):
+        self.make_candidate(neha, skills=[react], headline="Backend student")
+        self.make_candidate(other, headline="Designer")
+        client = self.verified_employer(employer)
+        assert [p["full_name"] for p in client.get(reverse("profile-list"), {"search": "backend"}).data] == ["Neha Jha"]
+        assert [p["full_name"] for p in client.get(reverse("profile-list"), {"search": "react"}).data] == ["Neha Jha"]
+
+    def test_no_duplicates_when_several_things_match(self, employer, neha, react):
+        self.make_candidate(neha, skills=[react], project_skills=[react])
+        assert len(self.verified_employer(employer).get(reverse("profile-list"), {"skill": react.id}).data) == 1
+
+
+
+
+class TestCandidateFiles:
+    def image_upload(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (2, 2), "white").save(buffer, format="PNG")
+        return SimpleUploadedFile(
+            "candidate.png",
+            buffer.getvalue(),
+            content_type="image/png",
+        )
+
+    def cv_upload(self):
+        return SimpleUploadedFile(
+            "candidate-cv.pdf",
+            b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF",
+            content_type="application/pdf",
+        )
+
+    def test_candidate_can_upload_and_delete_profile_picture(self, neha):
+        client = client_for(neha)
+
+        uploaded = client.post(
+            reverse("profile-photo-upload"),
+            {"photo": self.image_upload()},
+            format="multipart",
+        )
+        assert uploaded.status_code == 200
+        assert uploaded.data["profile_picture_url"]
+
         profile = CandidateProfile.objects.get(user=neha)
-        profile.skills.set([react])
-        assert anon.get(reverse("profile-list"), {"skill": react.id}).data == []
+        photo_response = client.get(
+            reverse("candidate-photo", args=[profile.id])
+        )
 
-    def test_search_by_text_and_skill_name(self, anon, neha, other, react):
-        self.make_public(neha, skills=[react], headline="Backend student")
-        self.make_public(other, headline="Designer")
-        assert [p["full_name"] for p in anon.get(reverse("profile-list"), {"search": "backend"}).data] == ["Neha Jha"]
-        assert [p["full_name"] for p in anon.get(reverse("profile-list"), {"search": "react"}).data] == ["Neha Jha"]
+        assert photo_response.status_code == 200
 
-    def test_no_duplicates_when_several_things_match(self, anon, neha, react):
-        self.make_public(neha, skills=[react], project_skills=[react])
-        assert len(anon.get(reverse("profile-list"), {"skill": react.id}).data) == 1
+        for closer in photo_response._resource_closers:
+            closer()
+
+        assert client.delete(
+            reverse("profile-photo-upload")
+        ).status_code == 204
+
+        profile.refresh_from_db()
+        assert not profile.profile_picture
+
+    def test_candidate_can_upload_and_delete_cv(self, neha):
+        client = client_for(neha)
+
+        uploaded = client.post(
+            reverse("profile-cv-upload"),
+            {"cv": self.cv_upload()},
+            format="multipart",
+        )
+        assert uploaded.status_code == 200
+        assert uploaded.data["cv_url"]
+
+        profile = CandidateProfile.objects.get(user=neha)
+        response = client.get(
+            reverse("candidate-cv", args=[profile.id])
+        )
+
+        assert response.status_code == 200
+        assert response["Content-Type"] == "application/pdf"
+
+        for closer in response._resource_closers:
+            closer()
+
+        assert client.delete(
+            reverse("profile-cv-upload")
+        ).status_code == 204
+
+        profile.refresh_from_db()
+        assert not profile.cv
+
+    def test_cv_must_be_a_pdf(self, neha):
+        invalid = SimpleUploadedFile(
+            "notes.txt",
+            b"not a pdf",
+            content_type="text/plain",
+        )
+        response = client_for(neha).post(
+            reverse("profile-cv-upload"),
+            {"cv": invalid},
+            format="multipart",
+        )
+        assert response.status_code == 400
+
+    def test_only_verified_employers_can_view_candidate_files(self, neha, employer):
+        profile = CandidateProfile.objects.get(user=neha)
+
+        client_for(neha).post(
+            reverse("profile-cv-upload"),
+            {"cv": self.cv_upload()},
+            format="multipart",
+        )
+
+        assert client_for(employer).get(
+            reverse("candidate-cv", args=[profile.id])
+        ).status_code == 404
+
+        employer.employer_profile.status = "verified"
+        employer.employer_profile.save()
+
+        response = client_for(employer).get(
+            reverse("candidate-cv", args=[profile.id])
+        )
+        assert response.status_code == 200
+        response.close()
+
+    def test_other_candidates_cannot_view_candidate_files(self, neha, other):
+        profile = CandidateProfile.objects.get(user=neha)
+
+        client_for(neha).post(
+            reverse("profile-cv-upload"),
+            {"cv": self.cv_upload()},
+            format="multipart",
+        )
+
+        assert client_for(other).get(
+            reverse("candidate-cv", args=[profile.id])
+        ).status_code == 404
